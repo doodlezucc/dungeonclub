@@ -23,6 +23,7 @@ import 'data.dart';
 import 'entry_parser.dart';
 import 'mail.dart';
 import 'maintenance.dart';
+import 'safe_path.dart';
 import 'untaint.dart';
 
 const _hostname = '0.0.0.0';
@@ -291,56 +292,95 @@ class Server {
       return Response.forbidden('Server is shutting down.');
     }
 
-    var urlPath = Uri.decodeComponent(request.url.path);
+    late List<String> segments;
+
+    try {
+      segments = request.url.getSafePathSegments();
+    } catch (_) {
+      return Response.badRequest(body: 'Invalid path.');
+    }
+
+    var urlPath = segments.join('/');
 
     if (urlPath == 'ws') {
       return await ws.webSocketHandler(_onWebSocketConnect,
           pingInterval: wsPing)(request);
     } else if (urlPath.isEmpty || urlPath == 'home') {
+      segments = ['index.html'];
       urlPath = 'index.html';
     } else if (urlPath == 'privacy') {
+      segments = ['privacy.html'];
       urlPath += '.html';
-    } else if (urlPath.endsWith('.mp4')) {
-      var vid = urlPath.substring(urlPath.lastIndexOf('/'));
+    } else if (segments.isNotEmpty && segments.last.endsWith('.mp4')) {
+      final vid = '/${segments.last}';
       return Response.seeOther('$githubUrl/web/videos$vid', headers: {
         'Set-Cookie': '',
       });
     } else if (urlPath == 'online') {
-      var count = connections.length;
-      var loggedIn = connections.where((e) => e.account != null).length;
+      final count = connections.length;
+      final loggedIn = connections.where((e) => e.account != null).length;
       return Response.ok('Connections: $count\nLogged in: $loggedIn');
-    } else if (urlPath.startsWith('untaint')) {
+    } else if (segments.isNotEmpty && segments[0] == 'untaint') {
       return untaint(request);
     }
 
-    final isDataFile =
-        urlPath.startsWith('database/games') || urlPath.startsWith('ambience/');
-
-    File? file;
-    if (urlPath.startsWith('asset/')) {
+    if (segments.isNotEmpty && segments[0] == 'asset') {
+      if (segments.length != 3 ||
+          !ASSET_DIRECTORIES.containsKey(segments[1]) ||
+          int.tryParse(segments[2]) == null) {
+        return Response.badRequest(body: 'Invalid asset path.');
+      }
       final redirect = await resolveIndexedAsset(urlPath, fullPath: true);
       return Response.movedPermanently('/$redirect');
     }
 
-    file ??= isDataFile
-        ? File(path.join(DungeonClubConfig.databasePath, urlPath))
-        : (urlPath.startsWith('game')
-            ? File('web/' + urlPath.substring(5))
-            : File('web/' + urlPath));
+    final isGameRoute =
+        segments.isNotEmpty && segments[0] == 'game' && segments.length > 1;
+    final isGameDataRoute = segments.length >= 2 &&
+        segments[0] == 'database' &&
+        segments[1] == 'games';
+    final isAmbienceRoute = segments.isNotEmpty && segments[0] == 'ambience';
+    final isDataFile = isGameDataRoute || isAmbienceRoute;
+
+    File? file;
+
+    if (isGameDataRoute) {
+      file = await resolveFileWithin(
+        path.join(DungeonClubConfig.databasePath, 'database', 'games'),
+        segments.skip(2).toList(),
+      );
+    } else if (isAmbienceRoute) {
+      file = await resolveFileWithin(
+        path.join(DungeonClubConfig.databasePath, 'ambience'),
+        segments.skip(1).toList(),
+      );
+    } else {
+      final webSegments = isGameRoute ? segments.skip(1).toList() : segments;
+      file = await resolveFileWithin('web', webSegments);
+    }
+
+    if (file == null) return Response.badRequest(body: 'Invalid path.');
 
     if (!await file.exists()) {
-      if (isDataFile && urlPath.contains('/pc')) {
+      if (isDataFile && segments.contains('pc')) {
         return Response.seeOther('$address/images/assets/default_pc.jpg');
-      } else if (!urlPath.startsWith('game/') && urlPath.isNotEmpty) {
+      } else if (!isGameRoute && urlPath.isNotEmpty) {
         return _notFound(request);
       } else {
-        file = File('web/index.html');
+        file = await resolveFileWithin('web', ['index.html']);
+        if (file == null || !await file.exists()) {
+          throw FileSystemException('Frontend index file is missing');
+        }
       }
     }
 
     // Embed current environment variables in frontend
     List<int>? bodyOverride;
-    if (Environment.isCompiled && file.path == 'web/index.html') {
+    if (Environment.isCompiled &&
+        path.equals(
+          file.path,
+          await File('web/index.html').resolveSymbolicLinks(),
+        )) {
       final htmlBody = await injectEnvironmentInFrontend(file);
       bodyOverride = utf8.encode(htmlBody);
     }
