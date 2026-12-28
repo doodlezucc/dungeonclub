@@ -3,24 +3,24 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:path/path.dart' as path;
 import 'package:dungeonclub/actions.dart';
-import 'config.dart';
 import 'package:dungeonclub/environment.dart';
 import 'package:graceful/graceful.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+import 'package:path/path.dart' as path;
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as io;
 import 'package:shelf_web_socket/shelf_web_socket.dart' as ws;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-import 'entry_parser.dart';
 import 'asset_provider.dart';
 import 'audio.dart';
 import 'autosave.dart';
+import 'config.dart';
 import 'connections.dart';
 import 'data.dart';
+import 'entry_parser.dart';
 import 'mail.dart';
 import 'maintenance.dart';
 import 'untaint.dart';
@@ -310,7 +310,7 @@ class Server {
       var loggedIn = connections.where((e) => e.account != null).length;
       return Response.ok('Connections: $count\nLogged in: $loggedIn');
     } else if (urlPath.startsWith('untaint')) {
-      return untaint(request, _notFound);
+      return untaint(request);
     }
 
     final isDataFile =
