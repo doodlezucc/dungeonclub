@@ -7,7 +7,7 @@ import '../bin/safe_path.dart';
 
 void main() {
   group('Uri.getSafePathSegments()', () {
-    test('rejects encoded separators and traversal segments', () {
+    test('Rejects encoded separators and traversal segments', () {
       for (final path in [
         '/asset%2F..%2F0',
         '/game%2F..%2Ffile.json',
@@ -25,7 +25,7 @@ void main() {
       expect(segments, isNot(contains('..')));
     });
 
-    test('does not decode a path segment more than once', () {
+    test('Does not decode a path segment more than once', () {
       expect(
         Uri.parse('/game/%252e%252e/file.json').getSafePathSegments(),
         equals(['game', '%2e%2e', 'file.json']),
@@ -33,7 +33,7 @@ void main() {
     });
   });
 
-  test('resolveFileWithin rejects paths outside its root', () async {
+  test('SafePath.resolveFile rejects paths outside its root', () async {
     final temp = await Directory.systemTemp.createTemp('safe-path-test-');
     addTearDown(() => temp.delete(recursive: true));
 
@@ -41,14 +41,17 @@ void main() {
     final inside = File(p.join(root.path, 'inside.txt'))
       ..writeAsStringSync('inside');
 
-    expect(await resolveFileWithin(root.path, ['..', 'outside.txt']), isNull);
     expect(
-      (await resolveFileWithin(root.path, ['inside.txt']))?.path,
+      await SafePath.resolveFile(root.path, segments: ['..', 'outside.txt']),
+      isNull,
+    );
+    expect(
+      (await SafePath.resolveFile(root.path, segments: ['inside.txt']))?.path,
       equals(await inside.resolveSymbolicLinks()),
     );
   });
 
-  test('resolveFileWithin rejects symlinks that escape its root', () async {
+  test('SafePath.resolveFile rejects symlinks that escape its root', () async {
     final temp = await Directory.systemTemp.createTemp('safe-path-test-');
     addTearDown(() => temp.delete(recursive: true));
 
@@ -58,6 +61,9 @@ void main() {
     final link = Link(p.join(root.path, 'linked.txt'));
 
     await link.create(outside.path);
-    expect(await resolveFileWithin(root.path, ['linked.txt']), isNull);
+    expect(
+      await SafePath.resolveFile(root.path, segments: ['linked.txt']),
+      isNull,
+    );
   });
 }

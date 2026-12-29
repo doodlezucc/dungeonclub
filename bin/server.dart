@@ -267,7 +267,7 @@ class Server {
     }
   }
 
-  String? getMimeType(File f) {
+  String getMimeType(File f) {
     switch (p.extension(f.path)) {
       case '.html':
         return 'text/html';
@@ -281,8 +281,15 @@ class Server {
         return 'image/jpeg';
       case '.svg':
         return 'image/svg+xml';
+
+      // Legacy: In the past, uploaded game image assets didn't have a file
+      // extension, although always being JPEGs.
+      case '':
+        return 'image/jpeg';
+
+      default:
+        return '';
     }
-    return null;
   }
 
   void _onWebSocketConnect(WebSocketChannel ws) => onConnect(this, ws);
@@ -300,100 +307,129 @@ class Server {
       return Response.badRequest(body: 'Invalid path.');
     }
 
-    var urlPath = segments.join('/');
+    if (segments.isEmpty) {
+      return _serveIndexHtml();
+    }
 
-    if (urlPath == 'ws') {
-      return await ws.webSocketHandler(_onWebSocketConnect,
-          pingInterval: wsPing)(request);
-    } else if (urlPath.isEmpty || urlPath == 'home') {
-      segments = ['index.html'];
-      urlPath = 'index.html';
-    } else if (urlPath == 'privacy') {
-      segments = ['privacy.html'];
-      urlPath += '.html';
-    } else if (segments.isNotEmpty && segments.last.endsWith('.mp4')) {
-      final vid = '/${segments.last}';
-      return Response.seeOther('$githubUrl/web/videos$vid', headers: {
-        'Set-Cookie': '',
-      });
-    } else if (urlPath == 'online') {
+    if (segments[0] == 'home') {
+      return _serveIndexHtml();
+    }
+
+    if (segments[0] == 'privacy') {
+      return _serveFile(File('web/privacy.html'), mimeType: 'text/html');
+    }
+
+    if (segments.first == 'ws') {
+      return await ws.webSocketHandler(
+        _onWebSocketConnect,
+        pingInterval: wsPing,
+      )(request);
+    }
+
+    // Redirect MP4 file requests to their location on GitHub (bad practice!)
+    else if (segments.last.endsWith('.mp4')) {
+      return Response.seeOther(
+        '$githubUrl/web/videos/${segments.last}',
+        headers: {'Set-Cookie': ''},
+      );
+    }
+
+    // Expose connection counts on /online
+    else if (segments.first == 'online') {
       final count = connections.length;
       final loggedIn = connections.where((e) => e.account != null).length;
       return Response.ok('Connections: $count\nLogged in: $loggedIn');
-    } else if (segments.isNotEmpty && segments[0] == 'untaint') {
+    }
+
+    // Circumvent forbidden canvas embedding of external images on /untaint
+    else if (segments.isNotEmpty && segments[0] == 'untaint') {
       return untaint(request);
     }
 
-    if (segments.isNotEmpty && segments[0] == 'asset') {
-      if (segments.length != 3 ||
-          !ASSET_DIRECTORIES.containsKey(segments[1]) ||
-          int.tryParse(segments[2]) == null) {
+    // Serve indexed assets on /asset/.../<index>
+    else if (segments[0] == 'asset') {
+      try {
+        final assetPath = path.joinAll(segments);
+        final redirect = await resolveIndexedAsset(assetPath, fullPath: true);
+        return Response.movedPermanently('/$redirect');
+      } catch (_) {
         return Response.badRequest(body: 'Invalid asset path.');
       }
-      final redirect = await resolveIndexedAsset(urlPath, fullPath: true);
-      return Response.movedPermanently('/$redirect');
-    }
-
-    final isGameRoute =
-        segments.isNotEmpty && segments[0] == 'game' && segments.length > 1;
-    final isGameDataRoute = segments.length >= 2 &&
-        segments[0] == 'database' &&
-        segments[1] == 'games';
-    final isAmbienceRoute = segments.isNotEmpty && segments[0] == 'ambience';
-    final isDataFile = isGameDataRoute || isAmbienceRoute;
-
-    File? file;
-
-    if (isGameDataRoute) {
-      file = await resolveFileWithin(
-        path.join(DungeonClubConfig.databasePath, 'database', 'games'),
-        segments.skip(2).toList(),
-      );
-    } else if (isAmbienceRoute) {
-      file = await resolveFileWithin(
-        path.join(DungeonClubConfig.databasePath, 'ambience'),
-        segments.skip(1).toList(),
-      );
-    } else {
-      final webSegments = isGameRoute ? segments.skip(1).toList() : segments;
-      file = await resolveFileWithin('web', webSegments);
-    }
-
-    if (file == null) return Response.badRequest(body: 'Invalid path.');
-
-    if (!await file.exists()) {
-      if (isDataFile && segments.contains('pc')) {
-        return Response.seeOther('$address/images/assets/default_pc.jpg');
-      } else if (!isGameRoute && urlPath.isNotEmpty) {
-        return _notFound(request);
-      } else {
-        file = await resolveFileWithin('web', ['index.html']);
-        if (file == null || !await file.exists()) {
-          throw FileSystemException('Frontend index file is missing');
+    } else if (segments.length >= 2) {
+      // Serve game assets
+      if (segments[0] == 'database' && segments[1] == 'games') {
+        if (segments.last == 'pc') {
+          return Response.seeOther('$address/images/assets/default_pc.jpg');
         }
+
+        return _serveFileWithin(
+          path.join(DungeonClubConfig.databasePath, 'database', 'games'),
+          segments: segments.skip(2).toList(),
+        );
+      }
+
+      // Serve audio files
+      else if (segments[0] == 'ambience') {
+        return _serveFileWithin(
+          path.join(DungeonClubConfig.databasePath, 'ambience'),
+          segments: segments.skip(1).toList(),
+        );
       }
     }
 
-    // Embed current environment variables in frontend
-    List<int>? bodyOverride;
-    if (Environment.isCompiled &&
-        path.equals(
-          file.path,
-          await File('web/index.html').resolveSymbolicLinks(),
-        )) {
-      final htmlBody = await injectEnvironmentInFrontend(file);
-      bodyOverride = utf8.encode(htmlBody);
+    // Serve default files from the web/ directory
+    final isGameRoute = segments[0] == 'game';
+    final webSegments = isGameRoute ? segments.skip(1).toList() : segments;
+    return _serveFileWithin('web', segments: webSegments);
+  }
+
+  Future<Response> _serveIndexHtml() async {
+    final indexHtmlFile = File('web/index.html');
+
+    if (Environment.isCompiled) {
+      final htmlBody = await indexHtmlFile.readAsString();
+      final htmlBodyInjected = injectEnvironmentInFrontend(htmlBody);
+      final htmlBodyInjectedBytes = utf8.encode(htmlBodyInjected);
+
+      return _serveFileBody(
+        body: htmlBodyInjectedBytes,
+        length: htmlBodyInjectedBytes.lengthInBytes,
+        mimeType: 'text/html',
+      );
     }
 
-    var type = getMimeType(file);
-    type ??= isDataFile ? 'image/jpeg' : 'text/html';
+    return _serveFile(indexHtmlFile, mimeType: 'text/html');
+  }
 
-    var length = bodyOverride?.length ?? await file.length();
+  Future<Response> _serveFileWithin(
+    String root, {
+    required List<String> segments,
+  }) async {
+    final file = await SafePath.resolveFile(root, segments: segments);
+
+    if (file == null) return _notFound();
+
+    final mimeType = getMimeType(file);
+    return _serveFile(file, mimeType: mimeType);
+  }
+
+  Future<Response> _serveFile(File file, {required String mimeType}) async {
+    final body = await file.readAsBytes();
+    final length = body.lengthInBytes;
+
+    return _serveFileBody(body: body, length: length, mimeType: mimeType);
+  }
+
+  Response _serveFileBody({
+    required Object? body,
+    required int length,
+    required String mimeType,
+  }) {
     return Response(
       200,
-      body: bodyOverride ?? file.openRead(),
+      body: body,
       headers: {
-        'Content-Type': type,
+        'Content-Type': mimeType,
         'Content-Length': '$length',
         'Content-Range': 'bytes */$length',
         'Accept-Ranges': 'bytes',
@@ -401,16 +437,13 @@ class Server {
     );
   }
 
-  Future<String> injectEnvironmentInFrontend(File indexHtml) async {
+  String injectEnvironmentInFrontend(String indexHtml) {
     // Matches the inner HTML of a <script> with the "data-environment" attribute.
     final regex = RegExp(r'(?<=<script data-environment>).*?(?=<\/script>)');
 
-    final contents = await indexHtml.readAsString();
     final envJson = jsonEncode(Environment.frontendInjectionEntries);
-    return contents.replaceFirst(regex, 'window.ENV = $envJson');
+    return indexHtml.replaceFirst(regex, 'window.ENV = $envJson');
   }
 
-  Response _notFound(Request request) {
-    return Response.notFound('Request for "${request.url}"');
-  }
+  static Response _notFound() => Response.notFound('Not found.');
 }
