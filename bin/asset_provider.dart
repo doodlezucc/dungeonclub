@@ -11,7 +11,7 @@ import 'package:path/path.dart' as p;
 /// for example: "http://localhost:7070/asset/scene/0" redirects to the first
 /// scene asset (sorted by file name from A to Z).
 
-final _pathRegex = RegExp(r'asset\/(\S+)\/(\d+)?');
+final _pathRegex = RegExp(r'^asset/([^/]+)(?:/(\d+))?/?$');
 
 final _dirAssets = <String, List<FileSystemEntity>>{};
 
@@ -127,18 +127,40 @@ Future<String> resolveIndexedAsset(
   bool pickRandom = false,
   bool fullPath = false,
 }) async {
+  assetPath = assetPath.replaceAll(r'\', '/');
   final match = _pathRegex.firstMatch(assetPath);
 
   if (match == null) {
-    throw 'Invalid asset path';
+    throw FormatException('Invalid asset path');
   }
 
   final assetType = match[1]!;
+  if (!ASSET_DIRECTORIES.containsKey(assetType)) {
+    throw FormatException('Unknown asset type');
+  }
+
   final dirPath = getAssetDirectoryPath(assetType);
+  final assetsRoot =
+      await Directory('web/images/assets').resolveSymbolicLinks();
+  final resolvedDir = await Directory(dirPath).resolveSymbolicLinks();
+  if (!p.equals(p.join(assetsRoot, assetType), resolvedDir)) {
+    throw FormatException('Asset directory is outside the assets root');
+  }
+
   final assets = await _getSortedAssetsIn(dirPath);
+
+  if (assets.isEmpty) {
+    throw StateError('No assets found for $assetType');
+  }
+  if (!pickRandom && match[2] == null) {
+    throw FormatException('Asset index is required');
+  }
 
   final assetIndex =
       pickRandom ? Random().nextInt(assets.length) : int.parse(match[2]!);
+  if (assetIndex < 0 || assetIndex >= assets.length) {
+    throw RangeError.index(assetIndex, assets, 'assetIndex');
+  }
 
   final file = assets[assetIndex];
   final fileName = p.basename(file.path);
