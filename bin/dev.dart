@@ -196,7 +196,7 @@ class WebdevProcess extends DevProcess {
         stdout.add(data);
 
         final message = utf8.decode(data);
-        if (message.contains('Succeeded after')) {
+        if (message.contains('------')) {
           whenReady.complete(true);
         }
       }
