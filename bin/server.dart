@@ -378,7 +378,14 @@ class Server {
     }
 
     // Serve default files from the web/ directory
-    final isGameRoute = segments[0] == 'game';
+    final isGameRoute = segments[0] == 'game' && segments.length >= 2;
+    final isGamePageHtml =
+        isGameRoute && segments.length == 2 && !segments[1].contains('.');
+
+    if (isGamePageHtml) {
+      return _serveIndexHtml();
+    }
+
     final webSegments = isGameRoute ? segments.skip(1).toList() : segments;
     return _serveFileWithin('web', segments: webSegments);
   }
