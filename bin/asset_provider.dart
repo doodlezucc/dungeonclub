@@ -127,6 +127,7 @@ Future<String> resolveIndexedAsset(
   bool pickRandom = false,
   bool fullPath = false,
 }) async {
+  assetPath = assetPath.replaceAll(r'\', '/');
   final match = _pathRegex.firstMatch(assetPath);
 
   if (match == null) {
