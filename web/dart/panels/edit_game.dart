@@ -6,8 +6,8 @@ import 'package:dungeonclub/actions.dart';
 import '../../main.dart';
 import '../communication.dart';
 import '../edit_image.dart';
-import '../html_helpers.dart';
 import '../game.dart';
+import '../html_helpers.dart';
 import '../resource.dart';
 import 'dialog.dart';
 import 'panel_overlay.dart';
@@ -127,8 +127,10 @@ Future<Game?> displayPrepare() async {
 }
 
 void _updateAddButton() {
-  _addCharButton.classes.toggle('disabled',
-      _chars.where((char) => !char.isRemoved).length >= user.playersPerCampaign);
+  _addCharButton.classes.toggle(
+      'disabled',
+      _chars.where((char) => !char.isRemoved).length >=
+          user.playersPerCampaign);
 }
 
 class _EditChar {
@@ -170,7 +172,7 @@ class _EditChar {
 
   _EditChar.empty() : this(null, '', BaseResource('asset:default_pc.jpg'));
 
-  Future<String> _changeIcon(MouseEvent ev, [Blob? initialFile]) async {
+  Future<String?> _changeIcon(MouseEvent ev, [Blob? initialFile]) async {
     return await uploader.display(
       event: ev,
       type: IMAGE_TYPE_PC,

@@ -20,9 +20,7 @@ HtmlElement registerEditImage(
     editImg.classes.remove('drag');
     var src = await upload(ev, initialFile);
     if (src != null) {
-      img.src = src.startsWith('data')
-          ? src
-          : '$src?${DateTime.now().millisecondsSinceEpoch}';
+      img.src = src;
       if (onSuccess != null) onSuccess(src);
     }
   }

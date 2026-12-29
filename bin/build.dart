@@ -271,11 +271,12 @@ extension ArchiveExtension on ArchiveFile {
 
 Future<void> downloadFontAwesome(
     String outputCss, String outputWebfonts) async {
-  print('Reading latest release');
+  print('Reading 6.7.2 release');
 
   final client = HttpClient();
   final repo = 'FortAwesome/Font-Awesome';
-  final assets = await client.listGitHubReleaseAssets(repo);
+  final assets =
+      await client.listGitHubReleaseAssets(repo, release: '191042913');
 
   final webAsset = assets.firstWhere((assetEntry) {
     String assetName = assetEntry['name'];

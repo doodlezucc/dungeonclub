@@ -3,12 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dungeonclub/comms.dart';
-import 'limits.dart';
 import 'package:path/path.dart' as path;
 import 'package:random_string/random_string.dart';
 
 import 'asset_provider.dart';
 import 'data.dart';
+import 'limits.dart';
 
 const ASSET_PREFIX = 'asset';
 const ASSET_RESOLVED_PREFIX = '$ASSET_PREFIX:';
@@ -137,7 +137,9 @@ abstract class ResourceFile {
     return GameFile(game, filePath);
   }
 
-  Map<String, dynamic> toJsonResponse() => {'image': path};
+  Map<String, dynamic> toJsonResponse() => {
+        'image': path.replaceAll(r'\', '/'),
+      };
 }
 
 class AssetFile extends ResourceFile {
