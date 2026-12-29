@@ -276,6 +276,8 @@ class Server {
         return 'text/html';
       case '.css':
         return 'text/css';
+      case '.md':
+        return 'text/markdown';
       case '.js':
         return 'text/javascript';
       case '.png':
@@ -291,7 +293,7 @@ class Server {
         return 'image/jpeg';
 
       default:
-        return '';
+        return 'text/plain';
     }
   }
 
